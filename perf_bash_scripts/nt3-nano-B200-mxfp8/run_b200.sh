@@ -1,9 +1,12 @@
 #!/bin/bash
 #
-# Perf benchmark for Nemotron 3 Nano (30B-A3B) MXFP8 on one 8x B200 node through Megatron-Bridge.
-# Recipe: nemotron_3_nano_pretrain_8gpu_b200_fp8mx_config
+# Perf benchmark for Nemotron 3 Nano (30B-A3B) MXFP8 or NVFP4 on one 8x B200 node through Megatron-Bridge.
+# Recipe: nemotron_3_nano_pretrain_8gpu_b200_fp8mx_config (default), or
+#         nemotron_3_nano_pretrain_8gpu_b200_nvfp4_config with COMPUTE_DTYPE=nvfp4
 #   - EP8, MBS 2 / GBS 512, seq 8192
-#   - NCCL-EP dispatcher, full-iteration CUDA graph, shared-expert overlap, cuDNN Mamba-2 backend
+#   - NCCL-EP dispatcher, shared-expert overlap, cuDNN Mamba-2 backend
+#   - MXFP8: full-iteration CUDA graph. NVFP4: per-module CUDA graphs, since TE's graph-safe NVFP4
+#     grouped quantize needs an expert FFN width divisible by 128 (Nano uses 1856).
 #
 # The cuDNN Mamba-2 backend needs NVIDIA/Megatron-LM#9086 and nvidia-cudnn-frontend>=1.33.0:
 #   - Image built from docker/Dockerfile.ci, or from a NeMo container with ./build_container.sh (no Docker
@@ -39,6 +42,10 @@ fi
 ACCOUNT="${ACCOUNT:-my_slurm_account}"
 PARTITION="${PARTITION:-batch}"
 COMPUTE_DTYPE="${COMPUTE_DTYPE:-fp8_mx}"
+case "${COMPUTE_DTYPE}" in
+  nvfp4) EXPERIMENT_NAME="shexp_overlap_nccl_ep_cudnn-mamba2_nemotron_3_nano_b200_nvfp4" ;;
+  *) EXPERIMENT_NAME="shexp_overlap_nccl_ep_cudnn-mamba2_fullcg_nemotron_3_nano_b200_${COMPUTE_DTYPE//_/}" ;;
+esac
 
 JOB_NAME="nemotron_3_Nano_b200_${COMPUTE_DTYPE}"
 RESULTS_DIR="${RESULTS_DIR:-${MBRIDGE_PATH}/results/${JOB_NAME}}"
@@ -77,7 +84,7 @@ uv run --no-project --with nemo-run --with numpy python "${MBRIDGE_PATH}/scripts
   --packager none \
   "${MOUNT_ARGS[@]}" \
   "${OPTIONAL_ARGS[@]}" \
-  --wandb_experiment_name shexp_overlap_nccl_ep_cudnn-mamba2_fullcg_nemotron_3_nano_b200_fp8mx \
+  --wandb_experiment_name "${EXPERIMENT_NAME}" \
   --enable_nsys \
   --profiling_start_step 45 \
   --profiling_stop_step 47 \

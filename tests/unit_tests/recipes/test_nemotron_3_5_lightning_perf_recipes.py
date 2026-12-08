@@ -199,6 +199,13 @@ _NEMOTRON_3_5_BASE_RECIPE_PAIRS = (
         nemotron_3_nano_pretrain_8gpu_gb300_nvfp4_config,
     ),
 )
+# These Nemotron 3 Nano recipes carry their own NCCL EP and CUDA graph tuning, so their environments no longer match
+# the Lightning recipes built from the same base.
+_INDEPENDENTLY_TUNED_NANO_RECIPES = (
+    nemotron_3_nano_pretrain_8gpu_b200_fp8mx_config,
+    nemotron_3_nano_pretrain_8gpu_b200_nvfp4_config,
+    nemotron_3_nano_pretrain_8gpu_gb200_fp8mx_config,
+)
 _NEMOTRON_NANO_PERF_FACTORIES = (
     ("megatron.bridge.perf_recipes.nemotronh.h100.nemotronh", "nemotron_3_nano_pretrain_16gpu_h100_bf16_config"),
     ("megatron.bridge.perf_recipes.nemotronh.h100.nemotronh", "nemotron_3_nano_pretrain_16gpu_h100_fp8cs_config"),
@@ -363,7 +370,9 @@ def test_nemotron_3_5_perf_recipes_inherit_nemotron_3_policy(
         base_env = {name: value for name, value in base_env.items() if name not in HYBRID_EP_ENV_NAMES}
         base_env["NCCL_EP_HT_EM_PULL_PUSH"] = 1
 
-    if recipe_factory in _B_MXFP8_RECIPES:
+    if base_recipe_factory in _INDEPENDENTLY_TUNED_NANO_RECIPES:
+        pass
+    elif recipe_factory in _B_MXFP8_RECIPES:
         assert cfg.env_vars == {**base_env, "NVTE_CUTEDSL_FUSED_GROUPED_MLP": 1}
     elif recipe_factory in _FULL_ITERATION_MXFP8_RECIPES:
         assert cfg.env_vars == {

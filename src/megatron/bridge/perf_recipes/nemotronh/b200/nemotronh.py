@@ -328,8 +328,7 @@ def nemotron_3_nano_pretrain_8gpu_b200_fp8mx_config() -> ConfigContainer:
     return cfg
 
 
-def nemotron_3_nano_pretrain_8gpu_b200_nvfp4_config() -> ConfigContainer:
-    """Nemotron 3 Nano pretrain: 8× B200, NVFP4."""
+def _build_nemotron_3_nano_b200_nvfp4() -> ConfigContainer:
     cfg = nemotron_3_nano_pretrain_config()
     _apply_nemotron_3_nano_perf_defaults(cfg)
     cfg.mixed_precision = _perf_precision("nvfp4")
@@ -353,6 +352,28 @@ def nemotron_3_nano_pretrain_8gpu_b200_nvfp4_config() -> ConfigContainer:
 
     _benchmark_common(cfg)
     cfg.model.moe_hybridep_num_sms = 16
+    return cfg
+
+
+def nemotron_3_nano_pretrain_8gpu_b200_nvfp4_config() -> ConfigContainer:
+    """Nemotron 3 Nano pretrain: 8× B200, NVFP4, NCCL EP."""
+    cfg = _build_nemotron_3_nano_b200_nvfp4()
+    # Keep per-module CUDA graphs and the legacy grouped MLP: TE's graph-safe NVFP4 grouped quantize
+    # (used by grouped tensors and full-iteration capture) needs a last dimension divisible by 128,
+    # and the Nano expert FFN width is 1856.
+    _enable_ncclep(cfg)
+
+    # Run the shared expert on a side stream under the NCCL-EP dispatch/combine kernels, which
+    # occupy only 32 CTAs.
+    cfg.model.moe_shared_expert_overlap = True
+
+    # cuDNN frontend CuTe DSL Mamba-2 conv + scan; needs nvidia-cudnn-frontend>=1.33.0.
+    cfg.model.mamba_kernel_backend = "cudnn"
+
+    # Each rank consumes 32 microbatches per step (GBS 512 / DP 8 / MBS 2); buffer a full step across
+    # the 8 dataloader workers.
+    cfg.dataset.prefetch_factor = 4
+
     # Keep process settings next to the recipe so users can see the exact benchmark environment.
     cfg.env_vars = {
         **COMMON_PERF_ENV_VARS,
@@ -364,11 +385,8 @@ def nemotron_3_nano_pretrain_8gpu_b200_nvfp4_config() -> ConfigContainer:
         "TORCH_NCCL_AVOID_RECORD_STREAMS": 1,
         # NCCL user-buffer and launch settings.
         "NCCL_NVLS_ENABLE": 0,
-        # HybridEP topology for the target system.
-        "NUM_OF_HYBRID_EP_RANKS_PER_NVLINK_DOMAIN": 8,
-        "NUM_OF_TOKENS_PER_CHUNK_COMBINE_API": 128,
-        "NVLINK_DOMAIN_SIZE": 8,
-        "USE_MNNVL": 0,
+        # EP8 stays within one NVL8 domain; enable pull/push mode.
+        "NCCL_EP_HT_EM_PULL_PUSH": 1,
         # Transformer Engine overlap settings for this model.
         "NVTE_BWD_LAYERNORM_SM_MARGIN": 20,
         "NVTE_FWD_LAYERNORM_SM_MARGIN": 20,
@@ -444,7 +462,7 @@ def nemotron_3_5_lightning_pretrain_8gpu_b200_fp8mx_config() -> ConfigContainer:
 
 def nemotron_3_5_lightning_pretrain_8gpu_b200_nvfp4_config() -> ConfigContainer:
     """Nemotron 3.5 Lightning pretrain: 8× B200, NVFP4."""
-    cfg = _apply_nemotron_3_5_lightning_defaults(nemotron_3_nano_pretrain_8gpu_b200_nvfp4_config())
+    cfg = _apply_nemotron_3_5_lightning_defaults(_build_nemotron_3_nano_b200_nvfp4())
     # Keep process settings next to the recipe so users can see the exact benchmark environment.
     cfg.env_vars = {
         **COMMON_PERF_ENV_VARS,
