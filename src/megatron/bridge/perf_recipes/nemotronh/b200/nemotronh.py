@@ -362,6 +362,9 @@ def nemotron_3_nano_pretrain_8gpu_b200_nvfp4_config() -> ConfigContainer:
     # (used by grouped tensors and full-iteration capture) needs a last dimension divisible by 128,
     # and the Nano expert FFN width is 1856.
     _enable_ncclep(cfg)
+    # NCCL EP sizes its dispatch/combine grids from this setting; the HybridEP base's 16 SMs leave
+    # those kernels well short of NVLink bandwidth.
+    cfg.model.moe_hybridep_num_sms = 32
 
     # Run the shared expert on a side stream under the NCCL-EP dispatch/combine kernels, which
     # occupy only 32 CTAs.

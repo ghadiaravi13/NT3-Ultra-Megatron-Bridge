@@ -59,13 +59,22 @@ def test_nemotron_super_bseries_nccl_ep_stack(module, precision: str) -> None:
         assert cfg.env_vars["TORCHINDUCTOR_COMPILE_THREADS"] == 1
 
 
+_NCCL_EP_NANO_RECIPES = {("b200", "fp8mx"), ("b200", "nvfp4")}
+
+
 @pytest.mark.parametrize("module", (b200, b300), ids=("b200", "b300"))
 @pytest.mark.parametrize("precision", ("bf16", "fp8mx", "nvfp4"))
-def test_nano_base_keeps_hybridep(module, precision: str) -> None:
+def test_nano_dispatcher_backend(module, precision: str) -> None:
     gpu = module.__name__.split(".")[-2]
     cfg = getattr(module, f"nemotron_3_nano_pretrain_8gpu_{gpu}_{precision}_config")()
 
     assert cfg.model.moe_token_dispatcher_type == "flex"
-    assert cfg.model.moe_flex_dispatcher_backend == "hybridep"
-    assert cfg.env_vars.keys() >= HYBRID_EP_ENV_NAMES
-    assert "NCCL_EP_HT_EM_PULL_PUSH" not in cfg.env_vars
+    if (gpu, precision) in _NCCL_EP_NANO_RECIPES:
+        assert cfg.model.moe_flex_dispatcher_backend == "ncclep"
+        assert cfg.model.moe_hybridep_num_sms == 32
+        assert cfg.env_vars["NCCL_EP_HT_EM_PULL_PUSH"] == 1
+        assert cfg.env_vars.keys().isdisjoint(HYBRID_EP_ENV_NAMES)
+    else:
+        assert cfg.model.moe_flex_dispatcher_backend == "hybridep"
+        assert cfg.env_vars.keys() >= HYBRID_EP_ENV_NAMES
+        assert "NCCL_EP_HT_EM_PULL_PUSH" not in cfg.env_vars
